@@ -1,12 +1,12 @@
 # whishpay-sdk
 
 [![npm version](https://img.shields.io/npm/v/whishpay-sdk)](https://www.npmjs.com/package/whishpay-sdk)
-[![CI](https://github.com/omarzeineddine-ai/whishpay-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/omarzeineddine-ai/whishpay-sdk/actions/workflows/ci.yml)
+[![CI](https://github.com/ozeddine/whishpay-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/ozeddine/whishpay-sdk/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/whishpay-sdk)](LICENSE)
 
 Unofficial TypeScript SDK for the Whish Pay API (v2).
 
-**[Documentation](https://omarzeineddine-ai.github.io/whishpay-sdk/)** · [Next.js recipe](https://omarzeineddine-ai.github.io/whishpay-sdk/recipes/nextjs) · [Payload CMS recipe](https://omarzeineddine-ai.github.io/whishpay-sdk/recipes/payload)
+**[Documentation](https://ozeddine.github.io/whishpay-sdk/)** · [Next.js recipe](https://ozeddine.github.io/whishpay-sdk/recipes/nextjs) · [Payload CMS recipe](https://ozeddine.github.io/whishpay-sdk/recipes/payload)
 
 > **Not affiliated with, endorsed by, or supported by Whish Money.** This is an
 > independent, community project. You need your own Whish merchant credentials

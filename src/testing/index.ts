@@ -35,6 +35,8 @@ export interface MockRequest {
 export type MockFault =
   /** Reject the fetch call, as a dropped connection would. */
   | 'network'
+  /** Reject the fetch call with a TimeoutError, as an exceeded timeout would. */
+  | 'timeout'
   /** Answer `status: false` with this code, for example `'500'`. */
   | { code: string; message?: string }
   /** Answer with a non-JSON page and this HTTP status. */
@@ -67,8 +69,19 @@ export interface MockWhish {
   reset(): void;
 }
 
-const LOCAL = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/;
+const LOCAL = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\[::\]|.+\.localhost)$/;
 const URL_FIELDS = ['successCallbackUrl', 'failureCallbackUrl', 'successRedirectUrl', 'failureRedirectUrl'];
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
 
 const envelope = (status: boolean, code: string | null, data: unknown, extra: Record<string, unknown> = {}) => ({
   status,
@@ -142,7 +155,7 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
 
       const existing = payments.get(externalId);
       if (existing) {
-        const same = JSON.stringify(existing.request) === JSON.stringify(body);
+        const same = canonicalJson(existing.request) === canonicalJson(body);
         return json(envelope(true, null, same ? { collectUrl: existing.collectUrl } : null, { retrieved: true }));
       }
       const payment: MockPayment = {
@@ -182,6 +195,7 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
   };
 
   const mockFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (init?.signal?.aborted) throw init.signal.reason;
     const request = new Request(input, init);
     const url = new URL(request.url);
     const text = request.method === 'GET' ? '' : await request.text();
@@ -195,6 +209,7 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
 
     const fault = faults.shift();
     if (fault === 'network') throw new TypeError('fetch failed');
+    if (fault === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     if (fault && 'http' in fault) return new Response('<html>error</html>', { status: fault.http });
     if (fault) return fail(fault.code, fault.message);
 

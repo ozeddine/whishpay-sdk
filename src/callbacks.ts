@@ -46,13 +46,21 @@ export interface Callbacks {
 export function createCallbacks(getStatus: (ref: PaymentRef) => Promise<PaymentStatusResult>): Callbacks {
   return {
     buildUrl(baseUrl, externalId, extraParams = {}) {
+      if (typeof baseUrl !== 'string') {
+        throw new WhishValidationError('baseUrl must be an absolute URL', 'baseUrl');
+      }
       let url: URL;
       try {
         url = new URL(baseUrl);
       } catch {
         throw new WhishValidationError('baseUrl must be an absolute URL', 'baseUrl');
       }
-      if (!externalId) throw new WhishValidationError('externalId is required', 'externalId');
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        throw new WhishValidationError('baseUrl must be an http(s) URL', 'baseUrl');
+      }
+      if (typeof externalId !== 'string' || !externalId.trim()) {
+        throw new WhishValidationError('externalId must be a non-empty string', 'externalId');
+      }
       for (const [key, value] of Object.entries(extraParams)) url.searchParams.set(key, value);
       url.searchParams.set(CALLBACK_REF_PARAM, externalId);
       return url.toString();
@@ -67,7 +75,7 @@ export function createCallbacks(getStatus: (ref: PaymentRef) => Promise<PaymentS
       } catch {
         // falls through to "not found"
       }
-      if (!externalId) return { found: false, externalId: null };
+      if (!externalId || !externalId.trim()) return { found: false, externalId: null };
 
       const order = await lookup(externalId);
       if (!order) return { found: false, externalId };

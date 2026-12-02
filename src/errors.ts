@@ -1,6 +1,6 @@
 import type { WhishDialog, WhishEnvelope } from './types';
 
-interface CodeInfo {
+export interface CodeInfo {
   /** Resending the identical request (same `externalId`) may succeed. */
   retryable: boolean;
   /** A new attempt must use a fresh `externalId`. */
@@ -64,6 +64,13 @@ export const ERROR_CODES = {
   'sales.exceeded_daily_limit': info('Daily limit reached. Wait or ask Whish for an increase.', false, true),
   'sales.exceeded_monthly_limit': info('Monthly limit reached. Wait or ask Whish for an increase.', false, true),
   'sales.lost_transactions_exist': info('Earlier results were not acknowledged. Check the status of earlier externalIds first.'),
+
+  // SDK-synthesized codes
+  'idempotency.conflict': info(
+    'This externalId was already used for a request with different details. Use a new externalId when anything about the payment changes.',
+    false,
+    true,
+  ),
 } as const satisfies Record<string, CodeInfo>;
 
 export type KnownWhishErrorCode = keyof typeof ERROR_CODES;

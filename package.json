@@ -4,13 +4,13 @@
   "description": "Unofficial TypeScript SDK for the Whish Pay API (v2). Not affiliated with or endorsed by Whish Money.",
   "license": "MIT",
   "author": "Omar Zeineddine",
-  "homepage": "https://omarzeineddine-ai.github.io/whishpay-sdk/",
+  "homepage": "https://ozeddine.github.io/whishpay-sdk/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/omarzeineddine-ai/whishpay-sdk.git"
+    "url": "git+https://github.com/ozeddine/whishpay-sdk.git"
   },
   "bugs": {
-    "url": "https://github.com/omarzeineddine-ai/whishpay-sdk/issues"
+    "url": "https://github.com/ozeddine/whishpay-sdk/issues"
   },
   "type": "module",
   "sideEffects": false,

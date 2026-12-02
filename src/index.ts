@@ -16,7 +16,7 @@ export {
   ERROR_CODES,
   describeErrorCode,
 } from './errors';
-export type { KnownWhishErrorCode, WhishErrorCode } from './errors';
+export type { CodeInfo, KnownWhishErrorCode, WhishErrorCode } from './errors';
 export { CURRENCIES, PAYMENT_STATUSES } from './types';
 export type {
   BalanceResult,

@@ -33,6 +33,9 @@ export function toAmount(value: string | number, currency: Currency): string {
     if (!Number.isFinite(value) || value > Number.MAX_SAFE_INTEGER) {
       throw new WhishValidationError('amount must be a finite number', 'amount');
     }
+    if (value <= 0) {
+      throw new WhishValidationError('amount must be greater than zero', 'amount');
+    }
     text = value.toFixed(decimals);
     if (Number(text) !== value) {
       throw new WhishValidationError(

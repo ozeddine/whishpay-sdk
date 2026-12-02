@@ -9,7 +9,6 @@ import {
   WhishResponseError,
   WhishTimeoutError,
   WhishValidationError,
-  describeErrorCode,
 } from './errors';
 import {
   CURRENCIES,
@@ -42,7 +41,11 @@ const URL_FIELDS = [
   'failureRedirectUrl',
 ] as const;
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]']);
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '[::]']);
+const MAX_TIMEOUT_MS = 2_147_483_647;
+// HTTP header values must be ISO-8859-1 without CR, LF, NUL or control characters.
+// Validated upfront so malformed secrets never reach Headers.append and leak in errors.
+const INVALID_HEADER_RE = /[\x00-\x08\x0a-\x1f\x7f]|[^\x00-\xff]/;
 
 /** `read`: always safe to resend. `write`: resent with the same externalId. `none`: one attempt. */
 type RetryMode = 'read' | 'write' | 'none';
@@ -52,6 +55,7 @@ interface RequestOptions {
   path: string;
   body?: Record<string, unknown>;
   retry: RetryMode;
+  signal?: AbortSignal;
   /** Added to the error when Whish answers with a non-JSON page. */
   nonJsonHint?: string;
 }
@@ -84,15 +88,39 @@ export interface Balance {
   get(currency: Currency): Promise<BalanceResult>;
 }
 
+function requireHeaderValue(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new WhishConfigError(`${field} is required`);
+  }
+  const trimmed = value.trim();
+  if (INVALID_HEADER_RE.test(trimmed)) {
+    throw new WhishConfigError(`${field} contains invalid header characters`);
+  }
+  return trimmed;
+}
+
 function formatUserAgent(ua: string | UserAgentInfo): string {
   if (typeof ua === 'string') {
-    if (!ua.trim()) throw new WhishConfigError('userAgent must not be empty');
-    return ua.trim();
+    const trimmed = ua.trim();
+    if (!trimmed) throw new WhishConfigError('userAgent must not be empty');
+    if (INVALID_HEADER_RE.test(trimmed)) {
+      throw new WhishConfigError('userAgent contains invalid header characters');
+    }
+    return trimmed;
   }
+  const parts = {} as Record<keyof UserAgentInfo, string>;
   for (const key of ['name', 'version', 'website', 'email'] as const) {
-    if (!ua?.[key]) throw new WhishConfigError(`userAgent.${key} is required`);
+    const raw = ua?.[key];
+    if (typeof raw !== 'string' || !raw.trim()) {
+      throw new WhishConfigError(`userAgent.${key} is required`);
+    }
+    parts[key] = raw.trim();
   }
-  return `${ua.name.replace(/\s+/g, '')}/${ua.version} (${ua.website}; ${ua.email})`;
+  const formatted = `${parts.name.replace(/\s+/g, '')}/${parts.version} (${parts.website}; ${parts.email})`;
+  if (INVALID_HEADER_RE.test(formatted)) {
+    throw new WhishConfigError('userAgent contains invalid header characters');
+  }
+  return formatted;
 }
 
 function requireRef(ref: PaymentRef): void {
@@ -104,17 +132,30 @@ function requireRef(ref: PaymentRef): void {
   }
 }
 
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.replace(/\.$/, '').toLowerCase();
+  if (LOCAL_HOSTS.has(host) || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (/^(127|10)\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true;
+  const m172 = /^172\.(\d+)\./.exec(host);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  if (/^\[(fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}):/i.test(host)) return true;
+  return false;
+}
+
 function requirePublicUrl(value: unknown, field: string): void {
+  if (typeof value !== 'string') {
+    throw new WhishValidationError(`${field} must be an absolute URL`, field);
+  }
   let url: URL;
   try {
-    url = new URL(String(value));
+    url = new URL(value);
   } catch {
     throw new WhishValidationError(`${field} must be an absolute URL`, field);
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new WhishValidationError(`${field} must be an http(s) URL`, field);
   }
-  if (LOCAL_HOSTS.has(url.hostname) || url.hostname.endsWith('.localhost')) {
+  if (isPrivateOrLocalHost(url.hostname)) {
     throw new WhishValidationError(
       `${field} points at ${url.hostname}, which Whish cannot reach and rejects. ` +
         'Use a public URL; in development, a tunnel such as cloudflared or ngrok.',
@@ -126,9 +167,40 @@ function requirePublicUrl(value: unknown, field: string): void {
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
+
+function combineSignals(timeoutMs: number, signal?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!signal) return { signal: timeout, cleanup: () => {} };
+  if (typeof AbortSignal.any === 'function') {
+    return { signal: AbortSignal.any([timeout, signal]), cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  if (signal.aborted) {
+    controller.abort(signal.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onTimeout = () => controller.abort(timeout.reason);
+  const onCaller = () => controller.abort(signal.reason);
+  timeout.addEventListener('abort', onTimeout, { once: true });
+  signal.addEventListener('abort', onCaller, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      timeout.removeEventListener('abort', onTimeout);
+      signal.removeEventListener('abort', onCaller);
+    },
+  };
+}
 
 /**
  * Client for the Whish Pay API.
@@ -156,11 +228,10 @@ export class Whish {
   readonly #retryDelayMs: number;
 
   constructor(config: WhishConfig) {
-    for (const key of ['channel', 'secret', 'websiteUrl'] as const) {
-      if (typeof config?.[key] !== 'string' || !config[key].trim()) {
-        throw new WhishConfigError(`${key} is required`);
-      }
-    }
+    const channel = requireHeaderValue(config?.channel, 'channel');
+    const secret = requireHeaderValue(config?.secret, 'secret');
+    const websiteUrl = requireHeaderValue(config?.websiteUrl, 'websiteUrl');
+
     if (config.environment !== 'sandbox' && config.environment !== 'production') {
       throw new WhishConfigError('environment must be "sandbox" or "production"');
     }
@@ -169,19 +240,51 @@ export class Whish {
       throw new WhishConfigError('No fetch available. Pass one in the `fetch` option.');
     }
 
+    const rawBaseUrl = config.baseUrl ?? BASE_URLS[config.environment];
+    if (typeof rawBaseUrl !== 'string') {
+      throw new WhishConfigError('baseUrl must be an http(s) URL');
+    }
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(rawBaseUrl);
+    } catch {
+      throw new WhishConfigError('baseUrl must be an http(s) URL');
+    }
+    if (parsedBaseUrl.protocol !== 'https:' && parsedBaseUrl.protocol !== 'http:') {
+      throw new WhishConfigError('baseUrl must be an http(s) URL');
+    }
+
+    const timeoutMs = config.timeoutMs ?? 30_000;
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+      throw new WhishConfigError('timeoutMs must be a positive finite number');
+    }
+    const maxRetries = config.maxRetries ?? 2;
+    if (typeof maxRetries !== 'number' || !Number.isInteger(maxRetries) || maxRetries < 0) {
+      throw new WhishConfigError('maxRetries must be a non-negative integer');
+    }
+    const retryDelayMs = config.retryDelayMs ?? 500;
+    if (
+      typeof retryDelayMs !== 'number' ||
+      !Number.isFinite(retryDelayMs) ||
+      retryDelayMs < 0 ||
+      retryDelayMs > MAX_TIMEOUT_MS
+    ) {
+      throw new WhishConfigError('retryDelayMs must be a non-negative finite number');
+    }
+
     this.environment = config.environment;
-    this.baseUrl = (config.baseUrl ?? BASE_URLS[config.environment]).replace(/\/+$/, '');
+    this.baseUrl = rawBaseUrl.replace(/\/+$/, '');
     this.#headers = {
-      channel: config.channel.trim(),
-      secret: config.secret.trim(),
-      websiteUrl: config.websiteUrl.trim(),
+      channel,
+      secret,
+      websiteUrl,
       'User-Agent': formatUserAgent(config.userAgent),
       Accept: 'application/json',
     };
     this.#fetch = fetchImpl.bind(globalThis);
-    this.#timeoutMs = config.timeoutMs ?? 30_000;
-    this.#maxRetries = Math.max(0, config.maxRetries ?? 2);
-    this.#retryDelayMs = Math.max(0, config.retryDelayMs ?? 500);
+    this.#timeoutMs = timeoutMs;
+    this.#maxRetries = maxRetries;
+    this.#retryDelayMs = retryDelayMs;
 
     this.payments = {
       create: (input) => this.#createPayment(input),
@@ -242,13 +345,14 @@ export class Whish {
     return { collectUrl: data.collectUrl, externalId: input.externalId, retrieved };
   }
 
-  async #paymentStatus(ref: PaymentRef): Promise<PaymentStatusResult> {
+  async #paymentStatus(ref: PaymentRef, signal?: AbortSignal): Promise<PaymentStatusResult> {
     requireRef(ref);
     const { data } = await this.#request<{ collectStatus?: string; payerPhoneNumber?: string }>({
       method: 'POST',
       path: '/payment/collect/status',
       body: { currency: ref.currency, externalId: ref.externalId },
       retry: 'read',
+      signal,
     });
     const rawStatus = String(data?.collectStatus ?? 'unknown');
     const status = (PAYMENT_STATUSES as readonly string[]).includes(rawStatus)
@@ -281,24 +385,37 @@ export class Whish {
     if (!isCurrency(currency)) {
       throw new WhishValidationError(`currency must be one of ${CURRENCIES.join(', ')}`, 'currency');
     }
-    const { data } = await this.#request<{ balance?: number }>({
+    const { data, envelope } = await this.#request<{ balance?: number }>({
       method: 'GET',
       path: `/payment/account/balance?currency=${currency}`,
       retry: 'read',
     });
     if (typeof data?.balance !== 'number') {
-      throw new WhishApiError('no_balance', { message: 'Whish reported success but returned no balance.' });
+      throw new WhishApiError('no_balance', {
+        envelope,
+        message: 'Whish reported success but returned no balance.',
+      });
     }
     return { currency, balance: data.balance };
   }
 
   async #waitForResult(options: WaitForResultOptions): Promise<PaymentStatusResult> {
-    const deadline = Date.now() + (options.timeoutMs ?? 6 * 60_000);
-    const interval = options.intervalMs ?? 3_000;
+    requireRef(options);
+    const timeoutMs = options.timeoutMs ?? 6 * 60_000;
+    const intervalMs = options.intervalMs ?? 3_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new WhishValidationError('timeoutMs must be a positive finite number', 'timeoutMs');
+    }
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+      throw new WhishValidationError('intervalMs must be a positive finite number', 'intervalMs');
+    }
+    options.signal?.throwIfAborted();
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const result = await this.#paymentStatus(options);
-      if (result.status !== 'pending' || Date.now() + interval > deadline) return result;
-      await sleep(interval, options.signal);
+      options.signal?.throwIfAborted();
+      const result = await this.#paymentStatus(options, options.signal);
+      if (result.status !== 'pending' || Date.now() + intervalMs > deadline) return result;
+      await sleep(intervalMs, options.signal);
     }
   }
 
@@ -307,10 +424,15 @@ export class Whish {
     let lastError: unknown;
 
     for (let attempt = 0; attempt < attempts; attempt++) {
-      if (attempt > 0) await sleep(this.#retryDelayMs * 2 ** (attempt - 1));
+      options.signal?.throwIfAborted();
+      if (attempt > 0) {
+        const delay = Math.min(MAX_TIMEOUT_MS, this.#retryDelayMs * 2 ** (attempt - 1));
+        await sleep(delay, options.signal);
+      }
       try {
         return await this.#attempt<T>(options);
       } catch (error) {
+        if (options.signal?.aborted) throw options.signal.reason;
         lastError = error;
         const retryable =
           error instanceof WhishNetworkError ||
@@ -334,20 +456,26 @@ export class Whish {
   async #attempt<T>(options: RequestOptions): Promise<Ok<T>> {
     let response: Response;
     let text: string;
+    const { signal, cleanup } = combineSignals(this.#timeoutMs, options.signal);
     try {
       response = await this.#fetch(this.baseUrl + options.path, {
         method: options.method,
         headers: options.body ? { ...this.#headers, 'Content-Type': 'application/json' } : this.#headers,
         body: options.body ? JSON.stringify(options.body) : undefined,
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal,
       });
       text = await response.text();
     } catch (error) {
+      if (options.signal?.aborted) {
+        throw options.signal.reason;
+      }
       const name = (error as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') {
         throw new WhishTimeoutError(`Whish did not respond within ${this.#timeoutMs} ms`, { cause: error });
       }
       throw new WhishNetworkError(`Could not reach Whish: ${(error as Error)?.message ?? error}`, { cause: error });
+    } finally {
+      cleanup();
     }
 
     let envelope: WhishEnvelope<T> | undefined;
@@ -375,5 +503,3 @@ export class Whish {
     throw new WhishApiError(code, { dialog: envelope.dialog, httpStatus: response.status, envelope });
   }
 }
-
-export { describeErrorCode };
