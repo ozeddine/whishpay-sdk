@@ -8,13 +8,14 @@ import {
   generateExternalId,
 } from '../dist/index.js';
 
-const whish = new Whish({
+const config = {
   channel: process.env.WHISH_CHANNEL,
   secret: process.env.WHISH_SECRET,
   websiteUrl: process.env.WHISH_WEBSITE_URL,
   environment: 'sandbox',
   userAgent: process.env.WHISH_USER_AGENT ?? 'WhishpaySdkSmoke/0.1.0 (https://example.com; dev@example.com)',
-});
+};
+const whish = new Whish(config);
 
 let failed = 0;
 async function check(name, fn) {
@@ -90,13 +91,7 @@ await check('refund of unpaid payment is refused', () =>
 );
 await check('wrong secret -> auth.session_not_exist', () =>
   expectThrow(
-    new Whish({
-      channel: process.env.WHISH_CHANNEL,
-      secret: 'wrong',
-      websiteUrl: process.env.WHISH_WEBSITE_URL,
-      environment: 'sandbox',
-      userAgent: 'WhishpaySdkSmoke/0.1.0 (https://example.com; dev@example.com)',
-    }).balance.get('USD'),
+    new Whish({ ...config, secret: 'wrong' }).balance.get('USD'),
     (e) => e instanceof WhishApiError && e.code === 'auth.session_not_exist',
   ),
 );

@@ -1,4 +1,5 @@
-// Throwaway sandbox spike. Run: node --env-file=.env spike/spike.mjs
+// Records sandbox behaviour for the contract tests (see scripts/scrub-fixtures.mjs).
+// Run: npm run spike
 // Raw responses are written to spike/raw/ (git-ignored, unscrubbed).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';

@@ -150,9 +150,9 @@ export class WhishApiError extends WhishError {
 }
 
 /**
- * A payment or refund request kept returning code `500`. It may or may not
- * have gone through. Do not treat it as failed: resend the identical request
- * later with the same `externalId`, or check `payments.status`.
+ * A payment or refund request ended on code `500`. It may or may not have gone
+ * through. Do not treat it as failed: resend the identical request later with
+ * the same `externalId`, or check `payments.status`.
  */
 export class WhishPendingError extends WhishApiError {}
 

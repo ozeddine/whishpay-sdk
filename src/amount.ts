@@ -8,6 +8,12 @@ export function isCurrency(value: unknown): value is Currency {
   return typeof value === 'string' && (CURRENCIES as readonly string[]).includes(value);
 }
 
+export function requireCurrency(value: unknown): asserts value is Currency {
+  if (!isCurrency(value)) {
+    throw new WhishValidationError(`currency must be one of ${CURRENCIES.join(', ')}`, 'currency');
+  }
+}
+
 /**
  * Converts an amount to the exact decimal string Whish expects.
  *
@@ -22,9 +28,7 @@ export function isCurrency(value: unknown): value is Currency {
  * toAmount('5.123', 'USD') // throws WhishValidationError
  */
 export function toAmount(value: string | number, currency: Currency): string {
-  if (!isCurrency(currency)) {
-    throw new WhishValidationError(`currency must be one of ${CURRENCIES.join(', ')}`, 'currency');
-  }
+  requireCurrency(currency);
   const decimals = CURRENCY_DECIMALS[currency];
   const limit = decimals === 0 ? 'no decimals' : `at most ${decimals} decimals`;
 

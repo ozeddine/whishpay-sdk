@@ -1,6 +1,7 @@
 import { isCurrency } from './amount';
 import { WhishValidationError } from './errors';
 import type { Currency, PaymentRef, PaymentStatusResult } from './types';
+import { requireExternalId, requireHttpUrl } from './validate';
 
 /** Query parameter `buildUrl` adds and `verify` reads. */
 export const CALLBACK_REF_PARAM = 'ref';
@@ -46,21 +47,8 @@ export interface Callbacks {
 export function createCallbacks(getStatus: (ref: PaymentRef) => Promise<PaymentStatusResult>): Callbacks {
   return {
     buildUrl(baseUrl, externalId, extraParams = {}) {
-      if (typeof baseUrl !== 'string') {
-        throw new WhishValidationError('baseUrl must be an absolute URL', 'baseUrl');
-      }
-      let url: URL;
-      try {
-        url = new URL(baseUrl);
-      } catch {
-        throw new WhishValidationError('baseUrl must be an absolute URL', 'baseUrl');
-      }
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        throw new WhishValidationError('baseUrl must be an http(s) URL', 'baseUrl');
-      }
-      if (typeof externalId !== 'string' || !externalId.trim()) {
-        throw new WhishValidationError('externalId must be a non-empty string', 'externalId');
-      }
+      const url = requireHttpUrl(baseUrl, 'baseUrl');
+      requireExternalId(externalId);
       for (const [key, value] of Object.entries(extraParams)) url.searchParams.set(key, value);
       url.searchParams.set(CALLBACK_REF_PARAM, externalId);
       return url.toString();

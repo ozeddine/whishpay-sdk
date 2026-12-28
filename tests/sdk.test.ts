@@ -533,24 +533,17 @@ describe('testing mock', () => {
       successRedirectUrl: 'https://shop.example/rs',
       failureRedirectUrl: 'https://shop.example/rf',
     };
-    const b = {
-      currency: 'USD',
-      amount: '5.00',
-      externalId: 'key-order-test',
-      failureCallbackUrl: 'https://shop.example/f',
-      successCallbackUrl: 'https://shop.example/s',
-      failureRedirectUrl: 'https://shop.example/rf',
-      successRedirectUrl: 'https://shop.example/rs',
+    const b = Object.fromEntries(Object.entries(a).reverse());
+    const send = async (body: object) => {
+      const response = await mock.fetch('https://partner.api.sbx.whish.money/itel-service/api/payment/whish', {
+        method: 'POST',
+        headers: { channel: '123', secret: SECRET, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return (await response.json()) as { retrieved?: boolean; data: { collectUrl: string } };
     };
-    const url = 'https://partner.api.sbx.whish.money/itel-service/api/payment/whish';
-    const headers = { channel: '123', secret: SECRET, 'content-type': 'application/json' };
-    const first = (await (await mock.fetch(url, { method: 'POST', headers, body: JSON.stringify(a) })).json()) as {
-      data: { collectUrl: string };
-    };
-    const second = (await (await mock.fetch(url, { method: 'POST', headers, body: JSON.stringify(b) })).json()) as {
-      retrieved: boolean;
-      data: { collectUrl: string };
-    };
+    const first = await send(a);
+    const second = await send(b);
     expect(second.retrieved).toBe(true);
     expect(second.data.collectUrl).toBe(first.data.collectUrl);
   });
