@@ -62,8 +62,8 @@ createMockWhish({
 - Replaying an identical create returns the same link with `retrieved: true`.
 - Reusing a reference with different details returns no link.
 - Looking up a payment with the wrong currency gives `external_id.not_exists`.
-- `localhost` callback URLs get a 403 page (the SDK rejects these earlier, so
-  you will only see this if you bypass validation).
+- `localhost` callback and redirect URLs get a 403 page. The SDK rejects them
+  before sending.
 - Refunds require a `success` payment and are replayed on repeat.
 
 ## Testing against the real sandbox

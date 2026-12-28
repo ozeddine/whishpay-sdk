@@ -44,9 +44,8 @@ export const whish = new Whish({
 });
 ```
 
-`environment` is required and is never guessed from `NODE_ENV`, so a staging
-server cannot reach production Whish by accident. Sandbox and production use
-different credentials.
+`environment` is required and is never guessed from `NODE_ENV`. Sandbox and
+production use different credentials.
 
 `userAgent` identifies your application to Whish. Use your own app's details.
 
@@ -65,6 +64,6 @@ console.log(balance);
 ```
 
 If this throws `WhishApiError` with code `auth.session_not_exist`, the
-credentials do not match the environment.
+credentials are wrong or belong to the other environment.
 
 Next: [take a payment](/guide/payments-and-callbacks).

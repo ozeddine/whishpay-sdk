@@ -1,6 +1,5 @@
 import { defineConfig } from 'vitepress';
 
-// The package name lives here and in the root package.json only.
 const PACKAGE = 'whishpay-sdk';
 
 export default defineConfig({

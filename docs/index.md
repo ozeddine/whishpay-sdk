@@ -22,7 +22,7 @@ features:
     linkText: Install
   - icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3l-8 3v7c0 6 8 10 8 10"/><path d="m9 12l2 2l4-4"/></svg>'
     title: Safe by default
-    details: A retried payment is never created twice, and no order is fulfilled on an unverified callback.
+    details: A retried payment is never created twice, and `verify` confirms callbacks with Whish.
     link: /guide/payments-and-callbacks
     linkText: How payments flow
   - icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18l6-6l-6-6"/><path d="m8 6l-6 6l6 6"/></svg>'
