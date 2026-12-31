@@ -1,5 +1,6 @@
 // Turns raw sandbox recordings (spike/raw, git-ignored) into scrubbed fixtures
-// for the contract tests. Run: node scripts/scrub-fixtures.mjs
+// for the contract tests. Run: node --env-file=.env scripts/scrub-fixtures.mjs
+// (without the env file, credential values are not redacted).
 // tests/fixtures/ stays git-ignored until Whish approves publishing them.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 

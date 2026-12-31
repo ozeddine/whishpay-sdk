@@ -16,7 +16,7 @@ Unofficial TypeScript SDK for the Whish Pay API (v2).
 - Typed end to end, ESM and CommonJS.
 - Safe retries: a timed-out payment request is resent with the same reference, so it is never created twice.
 - Amounts validated per currency and sent as exact decimal strings.
-- Every Whish error code typed, with a flag telling you whether to retry and whether you need a new reference.
+- Typed Whish error codes, with flags telling you whether to retry and whether you need a new reference.
 - A mock Whish (`whishpay-sdk/testing`) so your checkout tests run offline.
 
 ## Install
@@ -80,7 +80,7 @@ Run this on your server only. The secret must never reach the browser.
 | Call | Returns |
 |---|---|
 | `whish.payments.create(input)` | `{ collectUrl, externalId, retrieved }` |
-| `whish.payments.status({ externalId, currency })` | `{ status, payerPhoneNumber? }` where status is `pending`, `success`, `failed`, `refunded` or `unknown` |
+| `whish.payments.status({ externalId, currency })` | `{ externalId, currency, status, rawStatus, payerPhoneNumber? }` where status is `pending`, `success`, `failed`, `refunded` or `unknown` |
 | `whish.payments.refund({ externalId, currency, reason })` | `{ externalId, retrieved }` (experimental, see below) |
 | `whish.payments.waitForResult({ externalId, currency })` | the status once it leaves `pending`, or at the timeout |
 | `whish.balance.get(currency)` | `{ currency, balance }` |
@@ -102,9 +102,9 @@ request and the SDK throws `WhishIdempotencyError`.
 tunnel (cloudflared, ngrok) and pass its URL.
 
 **Callbacks are a hint, not proof.** Anyone can request your callback URL. `verify`
-looks the order up in your database and asks Whish for the real status. Whish sends
-each callback once and does not resend it if your handler fails, and sends none when
-a link expires. So re-check open orders on a schedule, and keep fulfilment safe to
+looks the order up in your database and asks Whish for the real status. In sandbox
+testing, Whish sent each callback once, did not resend it when the handler failed, and
+sent none when a link expired. So re-check open orders on a schedule, and keep fulfilment safe to
 run twice.
 
 **Links are short-lived and single-attempt.** After a failed attempt the payment
@@ -117,17 +117,17 @@ end to end. It is never retried automatically.
 
 ## Errors
 
-A payment that is `failed` or `pending` is a normal return value. Only transport
-and API problems throw.
+A payment that is `failed` or `pending` is a normal return value, not an error.
 
 | Error | Meaning |
 |---|---|
 | `WhishValidationError` | Bad input, caught before any request. Has `field`. |
 | `WhishApiError` | Whish refused the request. Has `code`, `retryable`, `needsNewExternalId`. |
-| `WhishPendingError` | A payment or refund kept returning Whish's "unknown outcome" code. It may have gone through: resend the same request later or check the status. |
+| `WhishPendingError` | A payment or refund ended on Whish's "unknown outcome" code. It may have gone through: resend the same request later or check the status. |
 | `WhishIdempotencyError` | The `externalId` was already used for a different request. |
-| `WhishNetworkError`, `WhishTimeoutError` | Whish could not be reached. For `create`, resend with the same `externalId`. |
-| `WhishResponseError` | Whish answered with something other than JSON. |
+| `WhishNetworkError`, `WhishTimeoutError` | No response from Whish. For `create` or `refund`, resend with the same `externalId`. |
+| `WhishResponseError` | Whish answered without its usual JSON result. |
+| `WhishConfigError` | The client options are invalid. |
 
 ```ts
 try {

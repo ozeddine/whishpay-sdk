@@ -72,40 +72,48 @@ export interface MockWhish {
 const LOCAL = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\[::\]|.+\.localhost)$/;
 const URL_FIELDS = ['successCallbackUrl', 'failureCallbackUrl', 'successRedirectUrl', 'failureRedirectUrl'];
 
+const apiPath = (url: URL) => url.pathname.replace(/^.*\/itel-service\/api/, '');
+
+/** Key order does not make two request bodies different. */
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
 }
 
-const envelope = (status: boolean, code: string | null, data: unknown, extra: Record<string, unknown> = {}) => ({
-  status,
-  code,
-  dialog: code
-    ? { title: 'Error', message: (extra.message as string) ?? 'An error has occurred.', yesButton: null, noButton: null }
-    : null,
-  actions: null,
-  extra: null,
-  ...(extra.retrieved ? { retrieved: true } : {}),
-  data,
-});
-
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
-const fail = (code: string, message?: string) => json(envelope(false, code, null, { message }));
+const ok = (data: unknown, retrieved = false) =>
+  json({
+    status: true,
+    code: null,
+    dialog: null,
+    actions: null,
+    extra: null,
+    ...(retrieved ? { retrieved } : {}),
+    data,
+  });
+
+const fail = (code: string, message?: string) =>
+  json({
+    status: false,
+    code,
+    dialog: { title: 'Error', message: message ?? 'An error has occurred.', yesButton: null, noButton: null },
+    actions: null,
+    extra: null,
+    data: null,
+  });
 
 export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
   const payments = new Map<string, MockPayment>();
   const refunded = new Set<string>();
   const requests: MockRequest[] = [];
   const faults: MockFault[] = [];
-  let balances = { USD: 1000, LBP: 0, ...options.balances };
+  const balances = { USD: 1000, LBP: 0, ...options.balances };
   let counter = 0;
 
   const get = (externalId: string) => {
@@ -121,12 +129,12 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
     ) {
       return fail('auth.session_not_exist', 'Please sign in again. You have been signed out.');
     }
-    const path = url.pathname.replace(/^.*\/itel-service\/api/, '');
+    const path = apiPath(url);
 
     if (method === 'GET' && path === '/payment/account/balance') {
       const currency = url.searchParams.get('currency') ?? 'LBP';
       if (currency !== 'USD' && currency !== 'LBP') return fail('currency.not_supported');
-      return json(envelope(true, null, { balance: balances[currency] }));
+      return ok({ balance: balances[currency] });
     }
 
     if (method !== 'POST' || !body) return new Response('Not Found', { status: 404 });
@@ -156,7 +164,7 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
       const existing = payments.get(externalId);
       if (existing) {
         const same = canonicalJson(existing.request) === canonicalJson(body);
-        return json(envelope(true, null, same ? { collectUrl: existing.collectUrl } : null, { retrieved: true }));
+        return ok(same ? { collectUrl: existing.collectUrl } : null, true);
       }
       const payment: MockPayment = {
         externalId,
@@ -168,15 +176,13 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
         payerPhoneNumber: '',
       };
       payments.set(externalId, payment);
-      return json(envelope(true, null, { collectUrl: payment.collectUrl }));
+      return ok({ collectUrl: payment.collectUrl });
     }
 
     if (path === '/payment/collect/status') {
       const payment = payments.get(externalId);
       if (!payment || payment.currency !== currency) return fail('external_id.not_exists');
-      return json(
-        envelope(true, null, { collectStatus: payment.status, payerPhoneNumber: payment.payerPhoneNumber }),
-      );
+      return ok({ collectStatus: payment.status, payerPhoneNumber: payment.payerPhoneNumber });
     }
 
     if (path === '/payment/whish/refund') {
@@ -184,11 +190,11 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
       if (!externalId || !currency || !String(body.refundReason ?? '').trim()) return fail('bad.request');
       const payment = payments.get(externalId);
       if (!payment || payment.currency !== currency) return fail('external_id.not_exists');
-      if (refunded.has(externalId)) return json(envelope(true, null, null, { retrieved: true }));
+      if (refunded.has(externalId)) return ok(null, true);
       if (payment.status !== 'success') return fail('whishpay.tx.invalid_state');
       payment.status = 'refunded';
       refunded.add(externalId);
-      return json(envelope(true, null, null));
+      return ok(null);
     }
 
     return new Response('Not Found', { status: 404 });
@@ -202,7 +208,7 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
     const body = text ? (JSON.parse(text) as Record<string, unknown>) : null;
     requests.push({
       method: request.method,
-      path: url.pathname.replace(/^.*\/itel-service\/api/, '') + url.search,
+      path: apiPath(url) + url.search,
       headers: Object.fromEntries(request.headers),
       body,
     });
@@ -239,7 +245,6 @@ export function createMockWhish(options: MockWhishOptions = {}): MockWhish {
       requests.length = 0;
       faults.length = 0;
       counter = 0;
-      balances = { USD: 1000, LBP: 0, ...options.balances };
     },
   };
 }

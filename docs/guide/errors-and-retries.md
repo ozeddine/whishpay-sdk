@@ -2,20 +2,21 @@
 
 ## What throws
 
-A payment being `failed`, `pending` or `unknown` is a normal return value. The
-SDK throws only when a request could not be completed or Whish refused it.
+A payment being `failed`, `pending` or `unknown` is a normal return value, not
+an error.
 
 | Error | When | What to do |
 |---|---|---|
 | `WhishValidationError` | Bad input, caught before any request. `field` names it. | Fix the input. |
 | `WhishApiError` | Whish refused the request. | Branch on `code`. |
-| `WhishPendingError` | A payment or refund kept returning Whish's "outcome unknown" code. | Do not mark it failed. Resend the same request later, or check the status. |
+| `WhishPendingError` | A payment or refund ended on Whish's "outcome unknown" code (`500`). | Do not mark it failed. Resend the same request later, or check the status. |
 | `WhishIdempotencyError` | The `externalId` was already used with different details. | Use a new `externalId`. |
-| `WhishTimeoutError`, `WhishNetworkError` | Whish could not be reached. | For `create`, resend with the same `externalId`. |
-| `WhishResponseError` | Whish answered with something other than JSON. | See `httpStatus` and `bodyPreview`. |
+| `WhishTimeoutError`, `WhishNetworkError` | No response from Whish. | For `create` or `refund`, resend with the same `externalId`. |
+| `WhishResponseError` | Whish answered without its usual JSON result. | See `httpStatus` and `bodyPreview`. After a 5xx on `create` or `refund`, treat the outcome as unknown. |
 | `WhishConfigError` | The client was constructed incorrectly. | Fix the options. |
 
-All of them extend `WhishError`.
+All of them extend `WhishError`. `WhishPendingError` and `WhishIdempotencyError`
+also extend `WhishApiError`, and `WhishTimeoutError` extends `WhishNetworkError`.
 
 ```ts
 import { WhishApiError, WhishPendingError } from 'whishpay-sdk';
@@ -64,7 +65,7 @@ returns its details. Common ones:
 | `payments.create` | Yes, with the identical body and the same `externalId`, so Whish never creates it twice. |
 | `payments.refund` | No. |
 
-A retry happens after a timeout, a network failure, or one of Whish's transient
-codes. Refusals such as a limit being reached or bad credentials are never
-retried. Tune with `maxRetries` and `retryDelayMs`, or set `maxRetries: 0` to
-turn retries off.
+A retry happens after a timeout, a network failure, a 5xx response without a
+JSON result, or one of Whish's transient codes. Refusals such as a limit being
+reached or bad credentials are never retried. Tune with `maxRetries` and
+`retryDelayMs`, or set `maxRetries: 0` to turn retries off.

@@ -41,7 +41,7 @@ toAmount(0.1 + 0.2, 'USD'); // throws: not exact
 ```
 
 Numbers are accepted only when they are already exact at the currency's
-precision. Whish's own minimum amounts are enforced by Whish.
+precision. The SDK does not check Whish's minimum amounts; Whish does.
 
 ### The reference (`externalId`)
 
@@ -119,7 +119,7 @@ callbacks, and redirect URLs should include your order ID.
 | `success` | Paid. |
 | `failed` | The link expired without payment. |
 | `refunded` | A successful payment was refunded. |
-| `unknown` | Whish could not determine the outcome. Check again later. |
+| `unknown` | Whish could not determine the outcome, or sent a status this SDK does not know (see `rawStatus`). Check again later. |
 
 A link allows one attempt and expires after a few minutes. To let the customer
 try again, create a new payment with a new reference.

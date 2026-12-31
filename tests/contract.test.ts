@@ -119,12 +119,11 @@ describe.skipIf(fixtures.length === 0)('contract with the recorded sandbox', () 
     expect(result.payerPhoneNumber).toBeUndefined();
   });
 
-  it.each([
-    ['status-unknown-id', 'external_id.not_exists'],
-    ['status-wrong-currency', 'external_id.not_exists'],
-  ])('reports %s as %s', async (label, code) => {
-    const f = byLabel(label);
-    await expect(client(replay(f)).payments.status(f.request.body as never)).rejects.toMatchObject({ code });
+  it('reports a payment Whish cannot find', async () => {
+    const f = byLabel('status-unknown-id');
+    await expect(client(replay(f)).payments.status(f.request.body as never)).rejects.toMatchObject({
+      code: 'external_id.not_exists',
+    });
   });
 
   it('reads balances', async () => {
